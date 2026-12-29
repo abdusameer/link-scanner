@@ -9,7 +9,7 @@ Then open http://127.0.0.1:5000
 """
 
 from flask import Flask, render_template, request, jsonify
-from analyzer import analyze_url
+from analyzer import InvalidURLError, analyze_url
 
 app = Flask(__name__)
 
@@ -28,7 +28,10 @@ def scan():
     if len(url) > 2000:
         return jsonify({"error": "URL is too long to scan."}), 400
 
-    result = analyze_url(url)
+    try:
+        result = analyze_url(url)
+    except InvalidURLError:
+        return jsonify({"error": "That doesn't look like a valid web address."}), 400
     return jsonify(result)
 
 

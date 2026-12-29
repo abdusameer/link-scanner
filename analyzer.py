@@ -75,6 +75,10 @@ RANSOM_KEYWORDS = {"decrypt", "ransom", "restore-files", "your-files-are-encrypt
 REDIRECT_PARAMS = {"redirect", "url", "next", "return", "goto", "dest", "continue"}
 
 
+class InvalidURLError(ValueError):
+    """The input cannot be read as a web address."""
+
+
 # Public Suffix List lookup, using only the copy bundled with tldextract:
 # no download and no cache on disk, so the scanner stays offline.
 _split_suffix = tldextract.TLDExtract(suffix_list_urls=(), cache_dir=None)
@@ -140,11 +144,18 @@ def analyze_url(raw_url: str) -> dict:
         })
 
     url = raw_url.strip()
-    if not re.match(r"^[a-zA-Z]+://", url):
+    is_data_uri = url.lower().startswith("data:")
+    if not is_data_uri and not re.match(r"^[a-zA-Z]+://", url):
         url = "http://" + url  # allow bare domains, parse consistently
 
-    parsed = urlparse(url)
+    try:
+        parsed = urlparse(url)
+        port = parsed.port  # raises ValueError if not a number from 0 to 65535
+    except ValueError as exc:
+        raise InvalidURLError(str(exc)) from exc
     host = (parsed.hostname or "").rstrip(".")
+    if not host and not is_data_uri:
+        raise InvalidURLError("No host in address")
     domain_core, subdomain_count = _split_host(host)
     path = parsed.path or ""
     query = parsed.query or ""
@@ -219,9 +230,9 @@ def analyze_url(raw_url: str) -> dict:
         double_ext, "Disguised executable / Trojan")
 
     # 11. Non-standard port
-    odd_port = parsed.port is not None and parsed.port not in (80, 443)
+    odd_port = port is not None and port not in (80, 443)
     add("port", "Non-standard port", "low",
-        f"URL specifies port {parsed.port}, unusual for normal web traffic.",
+        f"URL specifies port {port}, unusual for normal web traffic.",
         odd_port)
 
     # 12. Plain HTTP
@@ -258,7 +269,6 @@ def analyze_url(raw_url: str) -> dict:
         redirect_hit, "Open redirect abuse")
 
     # 16. data: URI scheme
-    is_data_uri = url.lower().startswith("data:")
     add("data_uri", "data: URI scheme", "critical",
         "Embeds executable content directly in the link itself rather than linking to a page.",
         is_data_uri, "Embedded payload")

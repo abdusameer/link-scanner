@@ -19,7 +19,7 @@ The link you scan is never opened, looked up or sent anywhere.
 - **Brand impersonation:** domain names within two character edits of 17 commonly targeted brands
 - **Files:** direct links to executables, scripts and archives, and disguised names such as `invoice.pdf.exe`
 - **Wording:** terms common in credential phishing, ransomware and crypto-wallet scams
-- **URL structure:** redirect parameters, `@` tricks, unusual ports, heavy encoding, extreme length and missing HTTPS
+- **URL structure:** `data:` URIs, redirect parameters, `@` tricks, unusual ports, heavy encoding, extreme length and missing HTTPS
 
 ## How scoring works
 
@@ -64,14 +64,13 @@ curl -X POST http://127.0.0.1:5000/api/scan \
   -d '{"url": "https://login.paypa1.co.uk/verify"}'
 ```
 
-The JSON response includes the score, the risk level, the likely threat categories and all 19 findings.
+The JSON response includes the score, the risk level, the likely threat categories and all 19 findings. An address that cannot be parsed returns a 400 error with a message.
 
 ## Limitations
 
 - These are heuristics, not threat intelligence. A new phishing domain with no structural warning signs will score low.
 - Brand matching looks for misspellings. It does not flag an exact brand name on another TLD (`paypal.tk`) or inside a longer name (`paypal-login.com`).
 - Real words close to a brand can be flagged by mistake. For example, `apply.com` is one letter from `apple`.
-- Malformed links and `data:` URIs currently return an error instead of a result.
 
 A live reputation source, such as Google Safe Browsing or VirusTotal, is the planned next step.
 
@@ -82,4 +81,4 @@ A live reputation source, such as Google Safe Browsing or VirusTotal, is the pla
 | `analyzer.py` | The checks and the scoring |
 | `app.py` | Flask app and JSON endpoint |
 | `templates/`, `static/` | Interface in plain HTML, CSS and JavaScript |
-| `test_analyzer.py` | Tests for domain parsing, brand matching and offline operation |
+| `test_analyzer.py` | Tests for URL and domain parsing, brand matching and offline operation |

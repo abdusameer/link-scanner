@@ -2,7 +2,8 @@ import socket
 
 import pytest
 
-from analyzer import _split_host, analyze_url
+from analyzer import InvalidURLError, _split_host, analyze_url
+from app import app
 
 
 def triggered(url):
@@ -62,3 +63,41 @@ def test_scan_makes_no_network_calls(monkeypatch):
     monkeypatch.setattr(socket, "getaddrinfo", refuse)
     monkeypatch.setattr(socket.socket, "connect", refuse)
     analyze_url("https://paypa1.co.uk")
+
+
+@pytest.mark.parametrize("url", [
+    "data:text/html,<script>alert(1)</script>",
+    "DATA:text/html;base64,PHNjcmlwdD4=",
+    "  data:,hello",
+])
+def test_data_uri_is_scanned_and_flagged(url):
+    result = analyze_url(url)
+    assert result["normalized_url"] == url.strip()
+    assert "data_uri" in triggered(url)
+
+
+@pytest.mark.parametrize("url", [
+    "http://example.com:99999/",
+    "http://example.com:port/",
+    "http://[bad",
+    "javascript:alert(1)",
+    "http://",
+    "https:///path-only",
+])
+def test_malformed_address_is_rejected(url):
+    with pytest.raises(InvalidURLError):
+        analyze_url(url)
+
+    response = app.test_client().post("/api/scan", json={"url": url})
+    assert response.status_code == 400
+    assert response.get_json()["error"]
+
+
+@pytest.mark.parametrize("url", [
+    "example.com:8080/path",
+    "http://[2001:db8::1]:8080/",
+    "https://user@example.com",
+])
+def test_unusual_but_valid_address_is_scanned(url):
+    response = app.test_client().post("/api/scan", json={"url": url})
+    assert response.status_code == 200
