@@ -13,6 +13,8 @@ import math
 from collections import Counter
 from urllib.parse import urlparse, parse_qs
 
+import tldextract
+
 # --------------------------------------------------------------------------
 # Reference data
 # --------------------------------------------------------------------------
@@ -73,6 +75,27 @@ RANSOM_KEYWORDS = {"decrypt", "ransom", "restore-files", "your-files-are-encrypt
 REDIRECT_PARAMS = {"redirect", "url", "next", "return", "goto", "dest", "continue"}
 
 
+# Public Suffix List lookup, using only the copy bundled with tldextract:
+# no download and no cache on disk, so the scanner stays offline.
+_split_suffix = tldextract.TLDExtract(suffix_list_urls=(), cache_dir=None)
+
+
+def _split_host(host: str) -> tuple:
+    """Return (domain name without its suffix, number of subdomain levels).
+
+    "www.example.co.uk" -> ("example", 1). Shared hosting suffixes count as
+    suffixes too, so "paypa1.github.io" -> ("paypa1", 0).
+    """
+    if not host or _is_ip_address(host):
+        return "", 0
+    parts = _split_suffix(host, include_psl_private_domains=True)
+    if not parts.domain:
+        # The host is itself a shared hosting suffix, e.g. "github.io".
+        parts = _split_suffix(host, include_psl_private_domains=False)
+    levels = len(parts.subdomain.split(".")) if parts.subdomain else 0
+    return parts.domain, levels
+
+
 def _shannon_entropy(s: str) -> float:
     if not s:
         return 0.0
@@ -121,7 +144,8 @@ def analyze_url(raw_url: str) -> dict:
         url = "http://" + url  # allow bare domains, parse consistently
 
     parsed = urlparse(url)
-    host = parsed.hostname or ""
+    host = (parsed.hostname or "").rstrip(".")
+    domain_core, subdomain_count = _split_host(host)
     path = parsed.path or ""
     query = parsed.query or ""
     full_lower = url.lower()
@@ -152,10 +176,9 @@ def analyze_url(raw_url: str) -> dict:
         long_url)
 
     # 5. Excess subdomains
-    subdomain_count = max(host.count("."), 0)
-    many_subs = subdomain_count >= 4
+    many_subs = subdomain_count >= 3
     add("subdomains", "Excessive subdomains", "medium",
-        f"Host has {subdomain_count} dot-separated segments. Attackers stack subdomains to bury a fake brand name deep in the string.",
+        f"Host has {subdomain_count} subdomain levels. Attackers stack subdomains to bury a fake brand name deep in the string.",
         many_subs)
 
     # 6. Punycode / IDN homograph
@@ -215,7 +238,6 @@ def analyze_url(raw_url: str) -> dict:
         heavy_encoding)
 
     # 14. Typosquatting against common brands
-    domain_core = host.split(".")[-2] if host.count(".") >= 1 else host
     typo_hits = []
     for brand in BRAND_KEYWORDS_FOR_TYPOSQUAT:
         if domain_core == brand:
